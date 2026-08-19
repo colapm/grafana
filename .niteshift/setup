@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# One-shot setup for a fresh Grafana sandbox: Go toolchain, frontend
+# dependencies and a first build of both halves of the app. The backend dev
+# server and the frontend watcher are declared in .niteshift/services.yaml.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+# Go toolchain: the sandbox image does not ship Go, and the version follows
+# go.mod so this keeps working when the repository bumps it.
+go_want="$(awk '/^go /{print $2; exit}' go.mod)"
+go_have="$(go version 2>/dev/null | awk '{print $3}' | sed 's/^go//')"
+if [ -z "$go_have" ] || [ "$(printf '%s\n%s\n' "$go_want" "$go_have" | sort -V | head -n1)" != "$go_want" ]; then
+  case "$(uname -m)" in
+    x86_64) go_arch=amd64 ;;
+    aarch64 | arm64) go_arch=arm64 ;;
+    *)
+      echo "unsupported architecture: $(uname -m)" >&2
+      exit 1
+      ;;
+  esac
+  echo "installing go ${go_want} (found: ${go_have:-none})"
+  curl -fsSL -o /tmp/go.tar.gz "https://go.dev/dl/go${go_want}.linux-${go_arch}.tar.gz"
+  rm -rf /usr/local/go
+  tar -C /usr/local -xzf /tmp/go.tar.gz
+  rm -f /tmp/go.tar.gz
+  ln -sf /usr/local/go/bin/go /usr/local/bin/go
+  ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt
+fi
+go version
+
+# Yarn is pinned by the packageManager field in package.json.
+corepack enable
+node --version # package.json engines: >= 22 < 25
+make deps-js
+
+# Build with the same flags .air.toml uses, so the backend service reuses this
+# build cache instead of recompiling everything on its first start.
+make CGO_ENABLED=0 SOURCE_DATE_EPOCH=1767222000 GO_BUILD_DEV=1 build-air
+
+# Writes public/build, which the backend serves; the frontend service then
+# picks up the same webpack filesystem cache for its watch build.
+yarn dev
