@@ -1,0 +1,17 @@
+services:
+  # air rebuilds and restarts the backend when Go files change (.air.toml).
+  # Grafana also serves the frontend bundles the `frontend` service writes.
+  - name: grafana
+    command: |
+      export GF_SERVER_HTTP_PORT="${PORT:-3000}"
+      exec make run
+    port: 3000
+    stopGracePeriod: 30s
+    environment:
+      # The preview panel embeds Grafana in an iframe; Grafana otherwise sends
+      # X-Frame-Options: deny and the panel stays blank.
+      - name: GF_SECURITY_ALLOW_EMBEDDING
+        value: "true"
+  # webpack in watch mode, writing to public/build
+  - name: frontend
+    command: yarn start
