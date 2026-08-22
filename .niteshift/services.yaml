@@ -1,0 +1,26 @@
+services:
+  # Webpack watches the frontend and writes bundles into public/build, which the
+  # Go server below serves. It listens on no port of its own.
+  - name: frontend
+    command: yarn start
+
+  # air rebuilds and restarts the Go server on backend changes.
+  - name: grafana
+    command: make run
+    port: 3000
+    environment:
+      - name: GF_SERVER_HTTP_PORT
+        value: "3000"
+      # The preview panel embeds Grafana in an iframe; without this Grafana
+      # sends X-Frame-Options: deny and the panel stays blank.
+      - name: GF_SECURITY_ALLOW_EMBEDDING
+        value: "true"
+      # The panel iframe is cross-site, so the session cookie only reaches
+      # Grafana when it is SameSite=None and Secure.
+      - name: GF_SECURITY_COOKIE_SAMESITE
+        value: none
+      - name: GF_SECURITY_COOKIE_SECURE
+        value: "true"
+    auth:
+      type: cookie-file
+      command: node .niteshift/files/grafana-auth.mjs
