@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Fresh-sandbox setup: install the pinned toolchains, install frontend
+# dependencies, and warm both build caches so the services start quickly.
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+step() { printf '\n==> %s\n' "$1"; }
+
+go_version="$(awk '/^go [0-9]/{print $2; exit}' go.mod)"
+step "Installing Go ${go_version}"
+go_root="/usr/local/go-${go_version}"
+if [ ! -x "${go_root}/bin/go" ]; then
+  arch="$(dpkg --print-architecture)"
+  curl -fsSL --retry 3 "https://go.dev/dl/go${go_version}.linux-${arch}.tar.gz" -o /tmp/go.tar.gz
+  rm -rf "${go_root}"
+  mkdir -p "${go_root}"
+  tar -C "${go_root}" --strip-components=1 -xzf /tmp/go.tar.gz
+  rm -f /tmp/go.tar.gz
+fi
+ln -sfn "${go_root}/bin/go" /usr/local/bin/go
+ln -sfn "${go_root}/bin/gofmt" /usr/local/bin/gofmt
+go version
+
+step "Enabling yarn"
+corepack enable
+yarn --version
+
+step "Installing frontend dependencies"
+YARN_ENABLE_PROGRESS_BARS=false yarn install --immutable
+
+step "Installing the Playwright browser"
+# e2e-playwright runs on Chromium; the lockfile pins the browser revision.
+yarn playwright install --with-deps chromium
+
+step "Building frontend assets"
+# The Go server serves public/build; the frontend service watches from here on.
+yarn dev
+
+step "Building the backend"
+# Reuse the build flags from air's own command so the supervised service starts
+# from a warm Go build cache. build-go stops short of build-air's copy, which
+# would fail against the binary a running service is executing.
+eval "$(awk -F'"' '/^cmd = /{sub(/build-air$/, "build-go", $2); print $2; exit}' .air.toml)"
+
+step "Compiling the air reloader"
+(cd .citools/src/air && GOWORK=off go tool -n github.com/air-verse/air >/dev/null)
