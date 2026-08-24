@@ -1,0 +1,21 @@
+services:
+  # air rebuilds and restarts the Go server when backend sources change; it serves the
+  # frontend assets the `frontend` service writes to public/build.
+  - name: backend
+    command: |
+      . .niteshift/files/dev-env.sh
+      exec make run
+    port: 3000
+    environment:
+      # Grafana sends X-Frame-Options: deny unless embedding is allowed, which blanks the
+      # Niteshift preview panel.
+      - name: GF_SECURITY_ALLOW_EMBEDDING
+        value: "true"
+    auth:
+      type: cookie-file
+      command: .niteshift/files/preview-auth.sh
+  # webpack watch build of the frontend assets.
+  - name: frontend
+    command: |
+      . .niteshift/files/dev-env.sh
+      exec yarn start
