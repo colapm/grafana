@@ -1,0 +1,47 @@
+services:
+  - name: frontend
+    command: yarn start
+    restart: on-failure
+    stopGracePeriod: 30s
+
+  - name: grafana
+    command: |
+      export PATH="/usr/local/go/bin:$PATH"
+      make run
+    restart: on-failure
+    stopGracePeriod: 30s
+    environment:
+      - name: COMMIT_SHA
+        value: niteshift
+      - name: BUILD_BRANCH
+        value: niteshift
+      - name: SOURCE_DATE_EPOCH
+        value: 1767222000
+      - name: GF_SERVER_HTTP_PORT
+        value: 3001
+      - name: GF_SECURITY_ADMIN_USER
+        value: admin
+      - name: GF_SECURITY_ADMIN_PASSWORD
+        value: admin
+      - name: GF_SECURITY_ALLOW_EMBEDDING
+        value: true
+      - name: GF_AUTH_PROXY_ENABLED
+        value: true
+      - name: GF_AUTH_PROXY_HEADER_NAME
+        value: X-WEBAUTH-USER
+      - name: GF_AUTH_PROXY_AUTO_SIGN_UP
+        value: true
+      - name: GF_USERS_AUTO_ASSIGN_ORG_ROLE
+        value: Admin
+      - name: GF_AUTH_DISABLE_LOGIN_FORM
+        value: true
+
+  - name: preview
+    command: |
+      caddy reverse-proxy \
+        --from :3000 \
+        --to 127.0.0.1:3001 \
+        --header-up "X-WEBAUTH-USER: niteshift"
+    port: 3000
+    restart: on-failure
+    stopGracePeriod: 10s
