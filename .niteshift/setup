@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+cd "$NITESHIFT_CHECKOUT_ROOT/grafana"
+export PATH="/usr/local/go/bin:$PATH"
+
+corepack enable
+corepack install
+YARN_ENABLE_PROGRESS_BARS=false yarn install --immutable
+yarn playwright install chromium
+go mod download
