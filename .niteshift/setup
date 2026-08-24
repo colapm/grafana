@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Fresh-sandbox setup for Grafana: install the pinned toolchains, the frontend
+# dependencies, and pre-build both halves of the app so `backend` and `frontend`
+# come up serving straight away.
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+if [ ! -x /usr/local/go/bin/go ] && ! command -v go >/dev/null; then
+  echo "no Go toolchain found; expected /usr/local/go/bin/go (see go.mod for the required version)" >&2
+  exit 1
+fi
+
+# The sandbox image ships a Node.js that satisfies package.json engines but not the
+# .nvmrc version Grafana builds against, so install that one next to it.
+node_version="$(tr -d 'v[:space:]' <.nvmrc)"
+node_home="/opt/node-v$node_version-linux-x64"
+if [ ! -x "$node_home/bin/node" ]; then
+  echo "installing Node.js v$node_version"
+  tmp_dir="$(mktemp -d)"
+  curl -fsSL "https://nodejs.org/dist/v$node_version/node-v$node_version-linux-x64.tar.xz" -o "$tmp_dir/node.tar.xz"
+  tar -xJf "$tmp_dir/node.tar.xz" -C /opt
+  rm -rf "$tmp_dir"
+fi
+
+# shellcheck source=./files/dev-env.sh
+. .niteshift/files/dev-env.sh
+
+echo "enabling yarn via corepack"
+corepack enable
+
+echo "installing frontend dependencies"
+YARN_ENABLE_PROGRESS_BARS=false yarn install --immutable
+
+# `make run` compiles air from .citools on first use; compile it now so the backend
+# service starts without a cold Go tool build.
+echo "compiling air"
+(cd .citools/src/air && GOWORK=off go tool -n github.com/air-verse/air >/dev/null)
+
+# Mirrors the build command in .air.toml so air's first rebuild reuses this build cache.
+echo "building backend"
+make CGO_ENABLED=0 SOURCE_DATE_EPOCH=1767222000 GO_BUILD_DEV=1 build-air
+
+# Populates public/build (which the backend serves) and warms the webpack filesystem
+# cache the `frontend` watch build reuses.
+echo "building frontend"
+yarn dev
